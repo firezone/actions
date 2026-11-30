@@ -119,6 +119,30 @@ jobs:
           SHA: ${{ steps.unchanged.outputs.sha }}
         run: test -z "$SHA"
 
+      - name: Add many small files
+        run: |
+          set -euo pipefail
+          mkdir self-test/many
+          for i in $(seq 1300); do
+            head -c 700 /dev/urandom >"self-test/many/$i.bin"
+          done
+      - id: many
+        uses: ./commit
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          branch: ${{ env.BRANCH }}
+          message: "test: add many files"
+          paths: self-test
+      - name: Check the many files
+        env:
+          SHA: ${{ steps.many.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$SHA"
+          git fetch -q origin "$SHA"
+          test "$(git ls-tree "$SHA" self-test/many/ | wc -l)" -eq 1300
+          cmp <(git show "$SHA:self-test/many/1300.bin") self-test/many/1300.bin
+
       - name: Change files for the reset
         run: echo first > self-test/proposal.txt
       - id: reset-new
