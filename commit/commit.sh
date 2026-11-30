@@ -21,6 +21,8 @@ OUTPUT=${COMMIT_OUTPUT:-$GITHUB_OUTPUT}
 # base64-encoded contents at 10 MiB per commit stays well clear of the sizes at
 # which large API requests start to fail.
 MAX_BYTES=${COMMIT_MAX_PAYLOAD_BYTES:-10485760}
+# A mutation with about 1250 small files returns nothing, far below MAX_BYTES.
+MAX_FILES=${COMMIT_MAX_FILES:-250}
 MAX_ATTEMPTS=5
 
 repo=${REPOSITORY:-$GITHUB_REPOSITORY}
@@ -191,12 +193,12 @@ proposes_the_same() {
     done
 }
 
-# Splits `send` into chunks of at most MAX_BYTES of base64 contents, as
+# Splits `send` into chunks of at most MAX_FILES files and MAX_BYTES of base64 contents, as
 # "$work/chunk.<n>.additions" and "$work/chunk.<n>.deletions" (JSON lines).
 split_chunks() {
     rm -f "$work"/chunk.*
     chunks=1
-    local bytes=0 i path oid encoded
+    local bytes=0 files=0 i path oid encoded
     : >"$work/chunk.1.additions"
     : >"$work/chunk.1.deletions"
     for i in "${send[@]}"; do
@@ -207,13 +209,15 @@ split_chunks() {
         else
             encoded=$((4 * (($(git cat-file -s "$oid") + 2) / 3)))
         fi
-        if [ "$bytes" -gt 0 ] && [ $((bytes + encoded)) -gt "$MAX_BYTES" ]; then
+        if [ "$files" -gt 0 ] && { [ $((bytes + encoded)) -gt "$MAX_BYTES" ] || [ "$files" -ge "$MAX_FILES" ]; }; then
             chunks=$((chunks + 1))
             bytes=0
+            files=0
             : >"$work/chunk.$chunks.additions"
             : >"$work/chunk.$chunks.deletions"
         fi
         bytes=$((bytes + encoded))
+        files=$((files + 1))
         if [ -z "$oid" ]; then
             jq -cn --arg path "$path" '{path: $path}' >>"$work/chunk.$chunks.deletions"
         else
